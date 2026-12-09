@@ -55,7 +55,7 @@ export const boardQuery = (slug: string) =>
       if (!board) return null;
       const { data: posts, error: pErr } = await supabase
         .from("posts")
-        .select("id, board_id, author_id, title, description, status, vote_count, created_at, author:profiles(display_name)")
+        .select("id, board_id, author_id, title, description, status, vote_count, created_at, author:profiles!posts_author_id_fkey(display_name)")
         .eq("board_id", board.id);
       if (pErr) throw pErr;
       return { board: board as Board, posts: sortByVotes(posts as Post[]) };
