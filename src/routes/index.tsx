@@ -1,23 +1,40 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useStore } from "@/lib/store";
+import { SiteHeader } from "@/components/SiteHeader";
 
-// The home route ships no og:image, so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
 export const Route = createFileRoute("/")({
+  head: () => ({
+    meta: [
+      { title: "FeedbackHub — Feedback boards for product teams" },
+      { name: "description", content: "Collect feedback, let users upvote ideas, and share what's planned." },
+      { property: "og:title", content: "FeedbackHub" },
+      { property: "og:description", content: "Feedback boards for product teams." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
   component: Index,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
 function Index() {
+  const { boards, posts } = useStore();
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
+    <div className="min-h-screen">
+      <SiteHeader />
+      <main className="mx-auto max-w-5xl px-6 py-20">
+        <p className="text-sm font-medium text-primary">FeedbackHub</p>
+        <h1 className="mt-3 max-w-2xl text-4xl font-semibold tracking-tight sm:text-5xl">Hear what your users actually want.</h1>
+        <p className="mt-4 max-w-xl text-lg text-muted-foreground">Pick a board to share an idea or upvote the ones you agree with.</p>
+        <div className="mt-14 grid gap-5 sm:grid-cols-2">
+          {boards.map((b) => (
+            <Link key={b.id} to="/b/$slug" params={{ slug: b.slug }} className="group rounded-2xl border bg-card p-7 transition hover:border-primary/40 hover:shadow-elegant">
+              <h2 className="text-lg font-semibold group-hover:text-primary">{b.name}</h2>
+              <p className="mt-2 text-sm text-muted-foreground">{b.description}</p>
+              <p className="mt-6 text-xs text-muted-foreground">{posts.filter((p) => p.boardId === b.id).length} posts</p>
+            </Link>
+          ))}
+        </div>
+      </main>
     </div>
   );
 }

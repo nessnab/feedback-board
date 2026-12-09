@@ -28,3 +28,5 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+- App data lives in src/lib/store.ts (in-memory demo store) until a backend is wired; why: UI structure first, auth later.
