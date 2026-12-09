@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useStore } from "@/lib/store";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { boardsQuery } from "@/lib/feedback";
 import { SiteHeader } from "@/components/SiteHeader";
 
 export const Route = createFileRoute("/")({
@@ -13,11 +14,14 @@ export const Route = createFileRoute("/")({
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
+  loader: ({ context }) => context.queryClient.ensureQueryData(boardsQuery()),
+  errorComponent: () => <p className="p-10 text-center">Boards couldn't load. Please refresh.</p>,
+  notFoundComponent: () => <p className="p-10 text-center">Not found.</p>,
   component: Index,
 });
 
 function Index() {
-  const { boards, posts } = useStore();
+  const { data: boards } = useSuspenseQuery(boardsQuery());
   return (
     <div className="min-h-screen">
       <SiteHeader />
@@ -30,9 +34,14 @@ function Index() {
             <Link key={b.id} to="/b/$slug" params={{ slug: b.slug }} className="group rounded-2xl border bg-card p-7 transition hover:border-primary/40 hover:shadow-elegant">
               <h2 className="text-lg font-semibold group-hover:text-primary">{b.name}</h2>
               <p className="mt-2 text-sm text-muted-foreground">{b.description}</p>
-              <p className="mt-6 text-xs text-muted-foreground">{posts.filter((p) => p.boardId === b.id).length} posts</p>
+              <p className="mt-6 text-xs text-muted-foreground">{b.posts.length} posts</p>
             </Link>
           ))}
+          {boards.length === 0 && (
+            <div className="rounded-2xl border border-dashed p-10 text-center text-muted-foreground sm:col-span-2">
+              No boards yet. Sign in and create one from <Link to="/admin" className="text-primary">My boards</Link>.
+            </div>
+          )}
         </div>
       </main>
     </div>

@@ -1,0 +1,1 @@
+ALTER FUNCTION public.is_board_owner(uuid) SECURITY INVOKER;

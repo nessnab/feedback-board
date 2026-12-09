@@ -1,4 +1,4 @@
-import { STATUS_LABEL, type Status } from "@/lib/store";
+import { STATUS_LABEL, type Status } from "@/lib/feedback";
 import { cn } from "@/lib/utils";
 
 const styles: Record<Status, string> = {

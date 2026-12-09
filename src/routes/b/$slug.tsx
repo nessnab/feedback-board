@@ -1,7 +1,10 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, notFound } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { ChevronUp } from "lucide-react";
-import { actions, sortByVotes, useStore } from "@/lib/store";
+import { supabase } from "@/integrations/supabase/client";
+import { boardQuery, myVotesQuery, STATUS_LABEL, STATUSES, type Post, type Status } from "@/lib/feedback";
+import { signInWithGoogle, useAuth } from "@/hooks/use-auth";
 import { SiteHeader } from "@/components/SiteHeader";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -11,44 +14,73 @@ import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/b/$slug")({
-  head: () => ({
-    meta: [
-      { title: "Feedback board — FeedbackHub" },
-      { name: "description", content: "Share ideas and upvote feedback." },
-      { property: "og:title", content: "Feedback board — FeedbackHub" },
-      { property: "og:description", content: "Share ideas and upvote feedback." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
+  loader: async ({ context, params }) => {
+    const data = await context.queryClient.ensureQueryData(boardQuery(params.slug));
+    if (!data) throw notFound();
+    return { name: data.board.name, description: data.board.description };
+  },
+  head: ({ loaderData }) => {
+    const title = loaderData ? `${loaderData.name} — FeedbackHub` : "Feedback board — FeedbackHub";
+    const desc = loaderData?.description || "Share ideas and upvote feedback.";
+    return {
+      meta: [
+        { title },
+        { name: "description", content: desc },
+        { property: "og:title", content: title },
+        { property: "og:description", content: desc },
+        { property: "og:type", content: "website" },
+        { name: "twitter:card", content: "summary_large_image" },
+      ],
+    };
+  },
+  errorComponent: () => <p className="p-10 text-center">This board couldn't load. Please refresh.</p>,
+  notFoundComponent: () => (
+    <div className="min-h-screen"><SiteHeader />
+      <main className="mx-auto max-w-5xl px-6 py-24 text-center">
+        <h1 className="text-2xl font-semibold">Board not found</h1>
+        <Link to="/" className="mt-4 inline-block text-primary">Back to boards</Link>
+      </main>
+    </div>
+  ),
   component: BoardPage,
 });
 
 function BoardPage() {
   const { slug } = Route.useParams();
-  const { boards, posts } = useStore();
-  const board = boards.find((b) => b.slug === slug);
+  const { data } = useSuspenseQuery(boardQuery(slug));
+  const { user } = useAuth();
+  const qc = useQueryClient();
+  const board = data?.board;
+  const { data: myVotes } = useQuery(myVotesQuery(user?.id, board?.id ?? ""));
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [author, setAuthor] = useState("");
-
-  if (!board) {
-    return (
-      <div className="min-h-screen"><SiteHeader />
-        <main className="mx-auto max-w-5xl px-6 py-24 text-center">
-          <h1 className="text-2xl font-semibold">Board not found</h1>
-          <Link to="/" className="mt-4 inline-block text-primary">Back to boards</Link>
-        </main>
-      </div>
-    );
-  }
-  const list = sortByVotes(posts.filter((p) => p.boardId === board.id));
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!title.trim()) return;
-    actions.addPost({ boardId: board.id, title: title.trim(), description: description.trim(), author: author.trim() || "Anonymous" });
-    setTitle(""); setDescription("");
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["board", slug] });
+    void qc.invalidateQueries({ queryKey: ["votes"] });
+    void qc.invalidateQueries({ queryKey: ["boards"] });
   };
+
+  const addPost = useMutation({
+    mutationFn: async () => {
+      if (!board) return;
+      const { error } = await supabase.from("posts").insert({ board_id: board.id, title: title.trim(), description: description.trim() });
+      if (error) throw new Error("Couldn't post your feedback.");
+    },
+    onSuccess: () => { setTitle(""); setDescription(""); refresh(); },
+  });
+  const toggleVote = useMutation({
+    mutationFn: async ({ postId, voted }: { postId: string; voted: boolean }) => {
+      const { error } = voted
+        ? await supabase.from("votes").delete().eq("post_id", postId).eq("user_id", user?.id ?? "")
+        : await supabase.from("votes").insert({ post_id: postId });
+      if (error) throw error;
+    },
+    onSettled: refresh,
+  });
+
+  if (!data || !board) return null;
+  const isOwner = user?.id === board.owner_id;
+  const submit = (e: FormEvent) => { e.preventDefault(); if (title.trim()) addPost.mutate(); };
 
   return (
     <div className="min-h-screen">
@@ -58,38 +90,101 @@ function BoardPage() {
         <p className="mt-2 text-muted-foreground">{board.description}</p>
         <div className="mt-12 grid gap-10 lg:grid-cols-[minmax(0,1fr)_320px]">
           <ul className="space-y-3">
-            {list.map((p) => (
-              <li key={p.id} className="flex gap-5 rounded-2xl border bg-card p-5">
-                <button
-                  onClick={() => actions.toggleVote(p.id)}
-                  aria-pressed={p.voted}
-                  aria-label={`Upvote ${p.title}`}
-                  className={cn("flex h-16 w-14 shrink-0 flex-col items-center justify-center rounded-xl border text-sm font-semibold transition",
-                    p.voted ? "border-primary bg-primary text-primary-foreground" : "hover:border-primary/50 hover:text-primary")}
-                >
-                  <ChevronUp className="size-4" />{p.votes}
-                </button>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="font-medium">{p.title}</h2>
-                    <StatusBadge status={p.status} />
-                  </div>
-                  {p.description && <p className="mt-1 text-sm text-muted-foreground">{p.description}</p>}
-                  <p className="mt-2 text-xs text-muted-foreground">by {p.author}</p>
-                </div>
-              </li>
-            ))}
-            {list.length === 0 && <li className="rounded-2xl border border-dashed p-10 text-center text-muted-foreground">No feedback yet. Be the first!</li>}
+            {data.posts.map((p) => {
+              const voted = myVotes?.has(p.id) ?? false;
+              return (
+                <li key={p.id} className="flex gap-5 rounded-2xl border bg-card p-5">
+                  <button
+                    onClick={() => (user ? toggleVote.mutate({ postId: p.id, voted }) : void signInWithGoogle())}
+                    aria-pressed={voted}
+                    aria-label={`Upvote ${p.title}`}
+                    title={user ? undefined : "Sign in to vote"}
+                    className={cn("flex h-16 w-14 shrink-0 flex-col items-center justify-center rounded-xl border text-sm font-semibold transition",
+                      voted ? "border-primary bg-primary text-primary-foreground" : "hover:border-primary/50 hover:text-primary")}
+                  >
+                    <ChevronUp className="size-4" />{p.vote_count}
+                  </button>
+                  <PostBody post={p} isOwner={isOwner} isAuthor={user?.id === p.author_id} onChange={refresh} />
+                </li>
+              );
+            })}
+            {data.posts.length === 0 && <li className="rounded-2xl border border-dashed p-10 text-center text-muted-foreground">No feedback yet. Be the first!</li>}
           </ul>
-          <form onSubmit={submit} className="h-fit space-y-4 rounded-2xl border bg-card p-6 lg:sticky lg:top-8">
-            <h2 className="font-semibold">New post</h2>
-            <div className="space-y-1.5"><Label htmlFor="title">Title</Label><Input id="title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Short, descriptive title" required /></div>
-            <div className="space-y-1.5"><Label htmlFor="desc">Details</Label><Textarea id="desc" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What problem would this solve?" rows={4} /></div>
-            <div className="space-y-1.5"><Label htmlFor="author">Your name</Label><Input id="author" value={author} onChange={(e) => setAuthor(e.target.value)} placeholder="Optional" /></div>
-            <Button type="submit" className="w-full">Post feedback</Button>
-          </form>
+          {user ? (
+            <form onSubmit={submit} className="h-fit space-y-4 rounded-2xl border bg-card p-6 lg:sticky lg:top-8">
+              <h2 className="font-semibold">New post</h2>
+              <div className="space-y-1.5"><Label htmlFor="title">Title</Label><Input id="title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Short, descriptive title" required /></div>
+              <div className="space-y-1.5"><Label htmlFor="desc">Details</Label><Textarea id="desc" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What problem would this solve?" rows={4} /></div>
+              <Button type="submit" className="w-full" disabled={addPost.isPending}>Post feedback</Button>
+              {addPost.error && <p className="text-sm text-destructive">{addPost.error.message}</p>}
+            </form>
+          ) : (
+            <div className="h-fit space-y-4 rounded-2xl border bg-card p-6 text-center lg:sticky lg:top-8">
+              <h2 className="font-semibold">Have an idea?</h2>
+              <p className="text-sm text-muted-foreground">Sign in to post feedback and upvote ideas.</p>
+              <Button className="w-full" onClick={() => void signInWithGoogle()}>Sign in with Google</Button>
+            </div>
+          )}
         </div>
       </main>
+    </div>
+  );
+}
+
+function PostBody({ post, isOwner, isAuthor, onChange }: { post: Post; isOwner: boolean; isAuthor: boolean; onChange: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [title, setTitle] = useState(post.title);
+  const [description, setDescription] = useState(post.description);
+  const save = useMutation({
+    mutationFn: async (patch: { title?: string; description?: string; status?: Status }) => {
+      const { error } = await supabase.from("posts").update(patch).eq("id", post.id);
+      if (error) throw error;
+    },
+    onSuccess: () => { setEditing(false); onChange(); },
+  });
+  const remove = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.from("posts").delete().eq("id", post.id);
+      if (error) throw error;
+    },
+    onSuccess: onChange,
+  });
+
+  if (editing) {
+    return (
+      <form className="min-w-0 flex-1 space-y-2" onSubmit={(e) => { e.preventDefault(); if (title.trim()) save.mutate({ title: title.trim(), description: description.trim() }); }}>
+        <Input aria-label="Title" value={title} onChange={(e) => setTitle(e.target.value)} required />
+        <Textarea aria-label="Details" value={description} onChange={(e) => setDescription(e.target.value)} rows={3} />
+        <div className="flex gap-2">
+          <Button type="submit" size="sm" disabled={save.isPending}>Save</Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
+        </div>
+      </form>
+    );
+  }
+  return (
+    <div className="min-w-0 flex-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="font-medium">{post.title}</h2>
+        {isOwner ? (
+          <select
+            aria-label={`Status of ${post.title}`}
+            value={post.status}
+            onChange={(e) => save.mutate({ status: e.target.value as Status })}
+            className="rounded-full border bg-background px-2 py-0.5 text-xs"
+          >
+            {STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+          </select>
+        ) : <StatusBadge status={post.status} />}
+      </div>
+      {post.description && <p className="mt-1 text-sm text-muted-foreground">{post.description}</p>}
+      <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+        <span>by {post.author?.display_name ?? "Someone"}</span>
+        {isAuthor && <button className="hover:text-foreground" onClick={() => setEditing(true)}>Edit</button>}
+        {(isAuthor || isOwner) && (
+          <button className="hover:text-destructive" onClick={() => { if (confirm("Delete this post?")) remove.mutate(); }}>Delete</button>
+        )}
+      </div>
     </div>
   );
 }
