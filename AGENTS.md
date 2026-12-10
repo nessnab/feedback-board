@@ -32,3 +32,4 @@ use the editor.
 - Feedback data lives in the user's Supabase (profiles, boards, posts, votes); reads via queryOptions in src/lib/feedback.ts, writes via the browser client under RLS; why: all tables are public-read and RLS enforces ownership.
 - Auth state comes from AuthProvider in src/hooks/use-auth.tsx (single onAuthStateChange listener); why: one source for header and pages.
 - Vote counts are maintained by DB triggers, never written by the client; why: clients have no grant on vote_count.
+- Board pages subscribe to board-filtered post UPDATE events in a cleanup-managed effect and invalidate Query caches on events and reconnection; why: live vote totals retain server-owned counts and private vote rows are never broadcast.

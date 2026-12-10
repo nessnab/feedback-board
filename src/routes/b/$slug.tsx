@@ -5,6 +5,7 @@ import { ChevronUp } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { boardQuery, myVotesQuery, STATUS_LABEL, STATUSES, type Post, type Status } from "@/lib/feedback";
 import { signInWithGoogle, useAuth } from "@/hooks/use-auth";
+import { useBoardRealtime } from "@/hooks/use-board-realtime";
 import { SiteHeader } from "@/components/SiteHeader";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -51,6 +52,7 @@ function BoardPage() {
   const { user } = useAuth();
   const qc = useQueryClient();
   const board = data?.board;
+  useBoardRealtime(board?.id, slug);
   const { data: myVotes } = useQuery(myVotesQuery(user?.id, board?.id ?? ""));
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
