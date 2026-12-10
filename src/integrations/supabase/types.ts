@@ -53,6 +53,68 @@ export type Database = {
           },
         ]
       }
+      post_attachments: {
+        Row: {
+          board_id: string
+          created_at: string
+          id: string
+          mime_type: string
+          name: string
+          path: string
+          post_id: string
+          size: number
+          updated_at: string
+          uploader_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          board_id: string
+          created_at?: string
+          id?: string
+          mime_type?: string
+          name: string
+          path: string
+          post_id: string
+          size: number
+          updated_at?: string
+          uploader_id?: string
+        }
+        Update: {
+          board_id?: string
+          created_at?: string
+          id?: string
+          mime_type?: string
+          name?: string
+          path?: string
+          post_id?: string
+          size?: number
+          updated_at?: string
+          uploader_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "post_attachments_board_id_fkey"
+            columns: ["board_id"]
+            isOneToOne: false
+            referencedRelation: "boards"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "post_attachments_post_id_fkey"
+            columns: ["post_id"]
+            isOneToOne: false
+            referencedRelation: "posts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "post_attachments_uploader_id_fkey"
+            columns: ["uploader_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       posts: {
         Row: {
           author_id: string

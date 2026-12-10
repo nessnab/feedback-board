@@ -33,3 +33,4 @@ use the editor.
 - Auth state comes from AuthProvider in src/hooks/use-auth.tsx (single onAuthStateChange listener); why: one source for header and pages.
 - Vote counts are maintained by DB triggers, never written by the client; why: clients have no grant on vote_count.
 - Board pages subscribe to board-filtered post UPDATE events in a cleanup-managed effect and invalidate Query caches on events and reconnection; why: live vote totals retain server-owned counts and private vote rows are never broadcast.
+- Post attachments live in the private `post-attachments` bucket under `<post_id>/`, with a `post_attachments` row per file; previews use signed URLs; limits are enforced by DB trigger and bucket size limit, mirrored client-side by validateAttachments; why: workspace blocks public buckets and the DB must enforce limits.

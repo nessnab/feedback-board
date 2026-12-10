@@ -3,7 +3,8 @@ import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tansta
 import { useState, type FormEvent } from "react";
 import { ChevronUp } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { boardQuery, myVotesQuery, STATUS_LABEL, STATUSES, type Post, type Status } from "@/lib/feedback";
+import { ATTACHMENT_BUCKET, boardQuery, formatBytes, MAX_FILES_PER_POST, myVotesQuery, STATUS_LABEL, STATUSES, validateAttachments, type Post, type Status } from "@/lib/feedback";
+import { PostAttachments } from "@/components/PostAttachments";
 import { signInWithGoogle, useAuth } from "@/hooks/use-auth";
 import { useBoardRealtime } from "@/hooks/use-board-realtime";
 import { SiteHeader } from "@/components/SiteHeader";
@@ -56,6 +57,16 @@ function BoardPage() {
   const { data: myVotes } = useQuery(myVotesQuery(user?.id, board?.id ?? ""));
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [fileInputKey, setFileInputKey] = useState(0);
+  const pickFiles = (list: FileList | null) => {
+    const next = [...files, ...Array.from(list ?? [])];
+    const err = validateAttachments(next);
+    setFileError(err);
+    if (!err) setFiles(next);
+    setFileInputKey((k) => k + 1);
+  };
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["board", slug] });
     void qc.invalidateQueries({ queryKey: ["votes"] });
@@ -65,10 +76,24 @@ function BoardPage() {
   const addPost = useMutation({
     mutationFn: async () => {
       if (!board) return;
-      const { error } = await supabase.from("posts").insert({ board_id: board.id, title: title.trim(), description: description.trim() });
-      if (error) throw new Error("Couldn't post your feedback.");
+      if (validateAttachments(files)) throw new Error(validateAttachments(files) ?? "");
+      const { data: post, error } = await supabase.from("posts")
+        .insert({ board_id: board.id, title: title.trim(), description: description.trim() })
+        .select("id").single();
+      if (error || !post) throw new Error("Couldn't post your feedback.");
+      let failed = 0;
+      for (const file of files) {
+        const path = `${post.id}/${crypto.randomUUID()}-${file.name.replace(/[^\w.-]+/g, "_")}`;
+        const up = await supabase.storage.from(ATTACHMENT_BUCKET).upload(path, file, { contentType: file.type });
+        const row = up.error ? up : await supabase.from("post_attachments").insert({
+          post_id: post.id, board_id: board.id, path, name: file.name, mime_type: file.type, size: file.size,
+        });
+        if (row.error) failed++;
+      }
+      if (failed) throw new Error(`Your post was saved, but ${failed} file(s) couldn't be attached.`);
     },
-    onSuccess: () => { setTitle(""); setDescription(""); refresh(); },
+    onSuccess: () => { setTitle(""); setDescription(""); setFiles([]); setFileError(null); },
+    onSettled: refresh,
   });
   const toggleVote = useMutation({
     mutationFn: async ({ postId, voted }: { postId: string; voted: boolean }) => {
@@ -117,7 +142,22 @@ function BoardPage() {
               <h2 className="font-semibold">New post</h2>
               <div className="space-y-1.5"><Label htmlFor="title">Title</Label><Input id="title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Short, descriptive title" required /></div>
               <div className="space-y-1.5"><Label htmlFor="desc">Details</Label><Textarea id="desc" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What problem would this solve?" rows={4} /></div>
-              <Button type="submit" className="w-full" disabled={addPost.isPending}>Post feedback</Button>
+              <div className="space-y-1.5">
+                <Label htmlFor="files">Attachments <span className="font-normal text-muted-foreground">(up to {MAX_FILES_PER_POST}, 2 MB each)</span></Label>
+                <Input key={fileInputKey} id="files" type="file" multiple disabled={files.length >= MAX_FILES_PER_POST} onChange={(e) => pickFiles(e.target.files)} />
+                {files.length > 0 && (
+                  <ul className="space-y-1 text-sm">
+                    {files.map((f, i) => (
+                      <li key={i} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+                        <span className="truncate">{f.name} <span className="text-muted-foreground">· {formatBytes(f.size)}</span></span>
+                        <button type="button" className="text-xs text-muted-foreground hover:text-destructive" onClick={() => setFiles(files.filter((_, j) => j !== i))}>Remove</button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {fileError && <p className="text-sm text-destructive">{fileError}</p>}
+              </div>
+              <Button type="submit" className="w-full" disabled={addPost.isPending}>{addPost.isPending ? "Posting…" : "Post feedback"}</Button>
               {addPost.error && <p className="text-sm text-destructive">{addPost.error.message}</p>}
             </form>
           ) : (
@@ -146,6 +186,7 @@ function PostBody({ post, isOwner, isAuthor, onChange }: { post: Post; isOwner: 
   });
   const remove = useMutation({
     mutationFn: async () => {
+      if (post.attachments.length) await supabase.storage.from(ATTACHMENT_BUCKET).remove(post.attachments.map((a) => a.path));
       const { error } = await supabase.from("posts").delete().eq("id", post.id);
       if (error) throw error;
     },
@@ -180,6 +221,7 @@ function PostBody({ post, isOwner, isAuthor, onChange }: { post: Post; isOwner: 
         ) : <StatusBadge status={post.status} />}
       </div>
       {post.description && <p className="mt-1 text-sm text-muted-foreground">{post.description}</p>}
+      <PostAttachments attachments={post.attachments ?? []} />
       <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
         <span>by {post.author?.display_name ?? "Someone"}</span>
         {isAuthor && <button className="hover:text-foreground" onClick={() => setEditing(true)}>Edit</button>}

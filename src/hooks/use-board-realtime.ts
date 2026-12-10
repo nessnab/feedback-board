@@ -20,6 +20,11 @@ export function useBoardRealtime(boardId: string | undefined, slug: string) {
         { event: "UPDATE", schema: "public", table: "posts", filter: `board_id=eq.${boardId}` },
         refresh,
       )
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "post_attachments", filter: `board_id=eq.${boardId}` },
+        refresh,
+      )
       .subscribe((status) => {
         // Catch changes between the initial read and joining, and after reconnecting.
         if (status === "SUBSCRIBED") refresh();
